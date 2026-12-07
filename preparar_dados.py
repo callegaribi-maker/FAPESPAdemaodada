@@ -226,6 +226,10 @@ def preparar(caminho=None, calibracao="calibracao_estabilometria.json"):
     o['mun'] = df.Municipio_sheet.map(lambda k: MUN[k][0]).values
     o['macro'] = df.Municipio_sheet.map(lambda k: MUN[k][1]).values
     o['reg'] = df.Municipio_sheet.map(lambda k: MUN[k][2]).values
+    # localidade dentro do município (ex.: comunidade indígena de Maró, em Santarém)
+    com = df['Comunidade'] if 'Comunidade' in df.columns else pd.Series(np.nan, index=df.index)
+    o['comunidade'] = np.where(com.astype(str).str.strip().str.lower().isin(['maró', 'maro']), 'Maró',
+                               np.where(o['mun'] == 'Santarém', 'Santarém (área urbana)', 'Demais municípios'))
     for i, k in enumerate(['idhm', 'idhm_renda', 'idhm_long', 'idhm_educ']):
         o[k] = o['mun'].map(lambda m: IDHM[m][i]).astype(float)
     age = df['Idade'].map(num)

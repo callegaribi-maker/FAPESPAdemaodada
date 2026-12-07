@@ -78,6 +78,8 @@ def carregar():
             if f"s_{b} ({c})" not in d.columns:
                 d[f"s_{b} ({c})"] = np.nan
     d["macro_lbl"] = "Macro " + d["macro"].astype(str)
+    if "comunidade" not in d.columns:  # preparar_dados.py antigo
+        d["comunidade"] = np.where(d["mun"] == "Santarém", "Santarém (área urbana)", "Demais municípios")
     d["faixa"] = pd.cut(d.idade, [0, 29.99, 39.99, 49.99, 59.99, 69.99, 200],
                         labels=["18–29", "30–39", "40–49", "50–59", "60–69", "70+"])
     d["idoso"] = np.where(d.idade.isna(), np.nan, (d.idade >= 60).astype(float))
@@ -238,7 +240,7 @@ DIMS = {
     "cor": "Cor/raça", "civil": "Estado civil", "esc_g": "Escolaridade", "renda_g": "Renda familiar",
     "imc_g": "IMC", "cint_g": "Cintura", "pant_g": "Panturrilha", "pa_g": "Pressão aferida", "sono_g": "Sono",
     "nmed_g": "Nº de medicamentos", "ncom_g": "Nº de condições crônicas", "risco_g": "Vulnerabilidade a quedas",
-    "oscil_g": "Oscilação OA", "irq_g": "IRQ-Pará (classe de risco)", "idhm_g": "IDHM do município (faixa PNUD)",
+    "oscil_g": "Oscilação OA", "irq_g": "IRQ-Pará (classe de risco)", "idhm_g": "IDHM do município (faixa PNUD)", "comunidade": "Localidade (Maró × Santarém urbano)",
 }
 DIMS.update({"b_" + k: v + " (Sim/Não)" for k, v in BINLBL.items()})
 
@@ -464,6 +466,8 @@ f_cor = st.sidebar.multiselect("Cor/raça", sorted(df_all.cor.dropna().unique())
 f_esc = st.sidebar.multiselect("Escolaridade", list(df_all.esc_g.cat.categories), placeholder="Todos")
 f_renda = st.sidebar.multiselect("Renda familiar", list(df_all.renda_g.cat.categories), placeholder="Todos")
 cond_opts = [k for k in BINLBL if k not in ("orient", "ativ", "suplem", "med")]
+f_com = st.sidebar.multiselect("Localidade", ["Maró", "Santarém (área urbana)", "Demais municípios"], placeholder="Todas",
+                               help="Maró: comunidade indígena do rio Maró, no município de Santarém (Macro III).")
 f_cond = st.sidebar.selectbox("Só quem tem", [""] + cond_opts, format_func=lambda k: "Todas" if not k else BINLBL[k])
 
 
@@ -474,6 +478,7 @@ def filtrar(d, ignorar=()):
     if f_cor: d = d[d.cor.isin(f_cor)]
     if f_esc: d = d[d.esc_g.isin(f_esc)]
     if f_renda: d = d[d.renda_g.isin(f_renda)]
+    if f_com: d = d[d.comunidade.isin(f_com)]
     if f_cond: d = d[d[f_cond] == 1]
     return d
 
@@ -905,6 +910,24 @@ with abas[2]:
                "deixa de ter efeito próprio sobre a queda: o risco maior nos municípios pobres vem do perfil das mulheres "
                "que vivem neles. Já a oscilação postural é menor nos municípios de IDHM mais alto mesmo após o ajuste "
                "(cerca de 9–11% a menos por +0,1), o que pode refletir diferenças reais ou condições de coleta.")
+
+    st.markdown("---")
+    st.subheader("Comunidade de Maró (Santarém)")
+    dmaro = filtrar(df_all, ignorar=("mun", "macro"))
+    nm = int((dmaro.comunidade == "Maró").sum())
+    if nm == 0:
+        st.info("Nenhuma participante de Maró no recorte atual.")
+    else:
+        st.caption(f"Mulheres adultas da comunidade indígena do rio Maró (n = {nm}) comparadas com Santarém urbano e com os "
+                   "demais municípios. Grupo pequeno: diferenças de poucos casos mudam muito as porcentagens.")
+        ks_m = [k for k in ["idade", "queda", "lesao", "recorrente", "dequil", "vertigem", "obst", "orient", "area_oa", "area_of"] if k in M]
+        tm = tabela(dmaro, "comunidade", ks_m, ajustar=False if not PONDERAR else None)
+        tm = tm.reindex([c for c in ["Maró", "Santarém (área urbana)", "Demais municípios"] if c in tm.index])
+        show = pd.DataFrame({"n": tm["n"].astype(int).astype(str)})
+        for k in ks_m:
+            show[M[k][0]] = [fmt(k, v) for v in tm[k]]
+        st.dataframe(show.T, width="stretch")
+        st.caption("Estabilometria de Maró: só uma condição por participante (olhos abertos ou fechados), gravada a 50 Hz.")
 
 # ================================================================ CICLO DE VIDA
 with abas[3]:
@@ -2484,6 +2507,12 @@ with abas[11]:
 pela gravidade, filtro 0,1–10 Hz) para {(df_all.fonte_oa=="Sinal bruto reprocessado").sum()} participantes. Para as
 {(df_all.fonte_oa=="Planilha original").sum()} sem arquivo bruto válido (principalmente Santarém, gravada com protocolo de 30 s),
 usa-se o valor original da planilha convertido para a mesma escala por calibração log-linear.
+
+**Comunidade de Maró (Santarém):** {(df_all.comunidade=="Maró").sum()} mulheres adultas da comunidade indígena
+do rio Maró entram em Santarém (Macro III), identificadas pelo campo Localidade. A coleta em Maró incluiu homens e crianças, que
+ficaram fora. Quatro alturas de leitura duvidosa na ficha foram corrigidas (1,2x → 1,5x; 1,39 → 1,69). O celular de Maró gravou
+a 50 Hz e só uma condição por pessoa (olhos abertos ou fechados), por isso não há quociente de Romberg nessas participantes; jerk e
+velocidade tendem a sair um pouco menores na taxa de 50 Hz.
 
 **Macrorregiões de Saúde** (SESPA/CIB-PA, 13 regiões em 4 macros):
 """ + "\n".join(f"- {x}" for x in mac) + """
